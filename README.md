@@ -21,12 +21,19 @@ Static page. No server, no accounts, no API keys, no tracking.
 1. Open the page on every device.
 2. On one device: **Start a room**. A six-character code appears.
 3. On the others: type the code (or open the invite link) and tap **Join**.
-4. Paste a YouTube link on the host. Play, pause and seek from the host.
+4. On the host, either search YouTube Music from the search box and tap a
+   result, or paste a link. `youtube.com`, `youtu.be` and `music.youtube.com`
+   links all work: the video id is read from the URL and played in the same
+   player. Play, pause and seek from the host.
 5. If one speaker sounds behind, raise its offset slider until it locks in.
 
 ## Limits
 
 - Public YouTube videos only. Age-restricted, rented or private videos will not play.
+- Search has no API key. It reads Piped, an open YouTube front end that returns
+  JSON with CORS open, and tries a short list of instances. If they are all down
+  the page says so and you can still paste a link. A video whose owner disabled
+  embedding cannot play here; the page says "that one cannot play here".
 - Phones and laptops must be online; WebRTC needs a path between them. Same WiFi is
   the reliable case. A strict corporate or carrier NAT can block the direct link.
 - YouTube ads play per device, so ad breaks can pull one device out of sync until
