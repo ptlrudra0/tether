@@ -51,7 +51,8 @@ const state = {
   drift: null,
   dragging: false,
   lastSeekAt: 0,
-  gateTimer: null
+  gateTimer: null,
+  waitTimer: null
 };
 
 const ch = {};  // action channels
@@ -379,7 +380,7 @@ function tick() {
 function updateStat() {
   if (state.role === 'host') {
     const n = state.peers.size + 1;
-    ui.syncStat.textContent = n === 1 ? 'only this device' : n + ' devices on one clock';
+    ui.syncStat.textContent = n === 1 ? 'only this device · waiting for others' : n + ' devices on one clock';
     return;
   }
   if (!state.hostPeer) { ui.syncStat.textContent = 'waiting for the host'; return; }
@@ -442,6 +443,7 @@ async function enterRoom(code, role) {
   ch.queue.on((m) => { if (Array.isArray(m)) { state.queue = m; render(); } });
 
   room.onPeerJoin((ctx) => {
+    clearTimeout(state.waitTimer);
     state.peers.set(ctx.peerId, state.peers.get(ctx.peerId) || {});
     ch.hi.send({ label: deviceLabel(), role: state.role });
     if (state.role === 'host') {
@@ -468,6 +470,14 @@ async function enterRoom(code, role) {
     ui.syncStat.textContent = 'joining…';
   }
   render();
+
+  // peer-to-peer can be blocked by a network; say so instead of sitting silent
+  clearTimeout(state.waitTimer);
+  state.waitTimer = setTimeout(() => {
+    if (state.room && state.peers.size === 0) {
+      toast('No other device yet. Check both are online and on the same WiFi.');
+    }
+  }, 15000);
 }
 
 async function leaveRoom() {
