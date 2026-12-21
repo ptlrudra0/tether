@@ -19,7 +19,8 @@ const ui = {
   stage: $('.stage'), stageEmpty: $('#stageEmpty'), gate: $('#gate'),
   nowTitle: $('#nowTitle'), roleTag: $('#roleTag'), syncStat: $('#syncStat'),
   playBtn: $('#playBtn'), seek: $('#seek'), tNow: $('#tNow'), tEnd: $('#tEnd'),
-  linkInput: $('#linkInput'), addBtn: $('#addBtn'), queue: $('#queue'),
+  linkInput: $('#linkInput'), addBtn: $('#addBtn'), queue: $('#queue'), addRow: $('#addRow'),
+  findRow: $('#findRow'), searchInput: $('#searchInput'), searchBtn: $('#searchBtn'), results: $('#results'),
   devCount: $('#devCount'), devices: $('#devices'),
   offsetBox: $('#offsetBox'), offset: $('#offset'), offsetVal: $('#offsetVal'),
   tickBtn: $('#tickBtn'), hostOffsetNote: $('#hostOffsetNote'),
@@ -52,7 +53,9 @@ const state = {
   dragging: false,
   lastSeekAt: 0,
   gateTimer: null,
-  waitTimer: null
+  waitTimer: null,
+  searching: false,
+  loadWatch: null
 };
 
 const ch = {};  // action channels
@@ -84,6 +87,12 @@ function parseVideoId(raw) {
   if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
   const m = u.pathname.match(/\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})/);
   return m ? m[1] : null;
+}
+
+function isPlaylistLink(raw) {
+  const str = String(raw || '');
+  if (/(?:music\.)?youtube\.com\/playlist\?/i.test(str)) return true;
+  return /[?&]list=/.test(str) && !/[?&]v=/.test(str);
 }
 
 function fmtTime(s) {
@@ -135,25 +144,32 @@ async function mountPlayer(videoId, startAt, autoplay) {
   const YT = await ytAPI();
   if (!YT) { toast('YouTube player could not load'); return; }
   const start = Math.max(0, Math.floor(startAt || 0));
-  if (playerMade && player && player.loadVideoById) {
-    if (autoplay) player.loadVideoById({ videoId, startSeconds: start });
-    else { player.cueVideoById({ videoId, startSeconds: start }); }
-    return;
-  }
-  playerMade = true;
+
+  // Swap tracks by rebuilding the player: loading a new video into a live
+  // player leaves it unstarted, and one second of rebuild beats a dead player.
+  if (player && player.destroy) { try { player.destroy(); } catch {} }
+  player = null;
+  playerReady = false;
+  const old = document.getElementById('ytMount');
+  if (old) old.remove();
+  const mount = document.createElement('div');
+  mount.id = 'ytMount';
+  ui.stage.insertBefore(mount, ui.stage.firstChild);
+
   ui.stageEmpty.hidden = true;
-  player = new YT.Player('ytMount', {
+  player = new YT.Player(mount, {
     videoId,
     playerVars: {
       playsinline: 1, controls: 0, disablekb: 1, rel: 0,
       modestbranding: 1, iv_load_policy: 3, fs: 0,
+      autoplay: autoplay ? 1 : 0,
       origin: location.origin, start
     },
     events: {
       onReady() {
         playerReady = true;
         try { player.setVolume(100); } catch {}
-        if (state.wantPlay) safePlay();
+        if (state.wantPlay || autoplay) safePlay();
       },
       onStateChange(e) { handlePlayerState(e.data); }
     }
@@ -176,6 +192,8 @@ function handlePlayerState(s) {
 }
 
 function safePlay() {
+  state.playing = true;
+  updatePlayUI();
   if (!playerReady) { state.wantPlay = true; return; }
   try { player.playVideo(); } catch {}
   clearTimeout(state.gateTimer);
@@ -513,6 +531,113 @@ function pingPeer(peerId) {
   }).catch(() => {});
 }
 
+/* ── search ──────────────────────────────────────────────────
+   No API key: search runs against Piped, an open YouTube front end
+   that answers with plain JSON and allows any origin. Instances come
+   and go, so the list is tried in order. */
+
+const PIPED = [
+  'https://pipedapi.ducks.party',
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de'
+];
+
+function pipedFetch(base, q) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 7000);
+  const url = base + '/search?q=' + encodeURIComponent(q) + '&filter=music_songs';
+  return fetch(url, { signal: ctl.signal })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('http ' + r.status))))
+    .finally(() => clearTimeout(timer));
+}
+
+function mapResults(json) {
+  const items = (json && json.items) || [];
+  return items
+    .filter((it) => it && it.url && /^\/watch\?v=/.test(it.url) && it.type === 'stream')
+    .map((it) => ({
+      id: it.url.slice(9, 20),
+      title: it.title || it.url,
+      by: it.uploaderName || '',
+      dur: it.duration || 0
+    }))
+    .filter((it) => /^[A-Za-z0-9_-]{11}$/.test(it.id))
+    .slice(0, 8);
+}
+
+async function searchMusic(q) {
+  for (const base of PIPED) {
+    try {
+      const list = mapResults(await pipedFetch(base, q));
+      if (list.length) return list;
+    } catch (e) { /* try the next instance */ }
+  }
+  return null;
+}
+
+function renderResults(list, message) {
+  ui.results.hidden = false;
+  ui.results.innerHTML = '';
+  if (message) {
+    const li = document.createElement('li');
+    li.className = 'msg';
+    li.textContent = message;
+    ui.results.append(li);
+    return;
+  }
+  list.forEach((r) => {
+    const li = document.createElement('li');
+    const img = document.createElement('img');
+    img.src = 'https://i.ytimg.com/vi/' + r.id + '/mqdefault.jpg';
+    img.alt = '';
+    img.loading = 'lazy';
+    const box = document.createElement('div');
+    box.className = 'rt';
+    const t = document.createElement('div');
+    t.className = 'rt-title';
+    t.textContent = r.title;
+    const sub = document.createElement('div');
+    sub.className = 'rt-sub';
+    sub.textContent = r.by;
+    box.append(t, sub);
+    const d = document.createElement('span');
+    d.className = 'dur';
+    d.textContent = r.dur ? fmtTime(r.dur) : '';
+    li.append(img, box, d);
+    li.onclick = () => { clearResults(); playTrack(r.id, r.title); };
+    ui.results.append(li);
+  });
+}
+
+function clearResults() {
+  ui.results.hidden = true;
+  ui.results.innerHTML = '';
+}
+
+async function runSearch() {
+  const q = ui.searchInput.value.trim();
+  if (!q) { clearResults(); return; }
+  if (state.role !== 'host') { toast('Only the host picks the music'); return; }
+  if (state.searching) return;
+  state.searching = true;
+  ui.searchBtn.textContent = 'Searching';
+  renderResults([], 'Searching…');
+  const list = await searchMusic(q);
+  state.searching = false;
+  ui.searchBtn.textContent = 'Search';
+  if (!list) { renderResults([], 'Search is offline right now. Paste a link below instead.'); return; }
+  if (!list.length) { renderResults([], 'Nothing found for that.'); return; }
+  renderResults(list);
+}
+
+function playTrack(id, title) {
+  const existing = state.queue.findIndex((q) => q.id === id);
+  if (existing >= 0) { playIndex(existing); return; }
+  state.queue.unshift({ id, title });
+  if (state.role === 'host') ch.queue.send(state.queue);
+  playIndex(0);
+}
+
 /* ── tracks + queue ──────────────────────────────────────── */
 
 const titles = new Map();
@@ -539,6 +664,14 @@ async function loadVideo(id, startAt, title, autoplay) {
   ui.stageEmpty.hidden = true;
   await mountPlayer(id, startAt, !!autoplay);
   if (autoplay) safePlay();
+
+  // some videos refuse to play in an embed at all; say so instead of sitting at 0:00
+  clearTimeout(state.loadWatch);
+  state.loadWatch = setTimeout(() => {
+    if (!playerReady || !state.videoId) return;
+    const st = player.getPlayerState();
+    if (st === -1 || st === 5) toast('That one cannot play here. Try another.');
+  }, 8000);
   render();
   if (!title) titleFor(id).then((t) => {
     if (state.videoId === id) { state.title = t; render(); if (state.role === 'host') broadcast(); }
@@ -548,15 +681,12 @@ async function loadVideo(id, startAt, title, autoplay) {
 async function addLink() {
   const raw = ui.linkInput.value;
   const id = parseVideoId(raw);
-  if (!id) { toast('That is not a YouTube link'); return; }
+  if (!id && isPlaylistLink(raw)) { toast('That is a playlist. Paste one track from it.'); return; }
+  if (!id) { toast('That is not a YouTube or YT Music link'); return; }
   ui.linkInput.value = '';
   const title = await titleFor(id);
-  if (!state.queue.some((q) => q.id === id)) {
-    state.queue.push({ id, title });
-    if (state.role === 'host') ch.queue.send(state.queue);
-  }
-  if (!state.videoId && state.role === 'host') playIndex(state.queue.findIndex((q) => q.id === id));
-  render();
+  if (state.role !== 'host') { toast('Only the host picks the music'); return; }
+  playTrack(id, title);
 }
 
 function playIndex(i) {
@@ -655,6 +785,11 @@ function render() {
     ui.devices.append(li);
   });
 
+  // search and link entry are the host's job
+  ui.findRow.hidden = !isHost;
+  ui.addRow.hidden = !isHost;
+  if (!isHost) clearResults();
+
   // line-up tick + offset control
   ui.tickBtn.textContent = state.tick ? 'Tick on' : 'Tick off';
   ui.tickBtn.setAttribute('aria-pressed', String(state.tick));
@@ -704,6 +839,10 @@ ui.seek.addEventListener('change', () => {
   const dur = player.getDuration() || 0;
   seekTo((Number(ui.seek.value) / 1000) * dur, true);
 });
+
+ui.searchBtn.onclick = runSearch;
+ui.searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
+ui.searchInput.addEventListener('input', () => { if (!ui.searchInput.value.trim()) clearResults(); });
 
 ui.addBtn.onclick = addLink;
 ui.linkInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addLink(); });
@@ -764,6 +903,8 @@ window.__tether = {
   }),
   seek: (s) => { if (state.role === 'host') seekTo(s, true); },
   tick: () => toggleTick(),
+  search: (q) => { ui.searchInput.value = q; return runSearch(); },
+  results: () => [...ui.results.querySelectorAll('li')].map((li) => li.textContent.trim()),
   rawSeek: (s) => { player.seekTo(s, true); return player.getCurrentTime(); },
   pos: () => (playerReady ? player.getCurrentTime() : null),
   offsetMs: () => state.offsetMs,
