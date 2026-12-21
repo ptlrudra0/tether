@@ -171,7 +171,18 @@ h1{
 .times{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:2px}
 
 /* ── add + queue ────────────────────────────────────────── */
+.find{display:flex;gap:10px;margin-bottom:10px}
 .add{display:flex;gap:10px;margin-bottom:18px}
+
+.results{margin:0 0 22px;border-top:1px solid var(--line)}
+.results li{display:flex;align-items:center;gap:12px;padding:9px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+.results li:active{opacity:.7}
+.results img{width:46px;height:46px;border-radius:8px;object-fit:cover;background:#1b1c1f;flex:0 0 auto}
+.results .rt{flex:1;min-width:0}
+.results .rt .rt-title{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.results .rt .rt-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.results .dur{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex:0 0 auto}
+.results .msg{padding:14px 2px;color:var(--muted);font-size:13.5px;cursor:default}
 .link{
   flex:1;min-width:0;height:48px;border-radius:12px;
   background:var(--surface);border:1px solid var(--line);
