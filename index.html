@@ -69,9 +69,17 @@
       </div>
     </div>
 
-    <div class="add">
+    <div class="find" id="findRow">
+      <input id="searchInput" class="link" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search YouTube Music" aria-label="Search YouTube Music">
+      <button id="searchBtn" class="btn" type="button">Search</button>
+    </div>
+
+    <ul id="results" class="results" hidden aria-label="Search results"></ul>
+
+    <div class="add" id="addRow">
       <input id="linkInput" class="link" type="url" inputmode="url" autocomplete="off"
-             spellcheck="false" placeholder="Paste a YouTube link" aria-label="YouTube link">
+             spellcheck="false" placeholder="Paste a YouTube or YT Music link" aria-label="YouTube link">
       <button id="addBtn" class="btn" type="button">Add</button>
     </div>
 
